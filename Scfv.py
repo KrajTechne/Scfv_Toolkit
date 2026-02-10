@@ -3,7 +3,7 @@ import numpy as np
 import antpack
 from antpack import PairedChainAnnotator
 from Bio import SeqIO
-from ColabDesign.general_utils import get_seqs_from_fasta
+from general_utils import get_seqs_from_fasta
 import os
 import sys
 
@@ -230,3 +230,58 @@ class Scfv:
         else:
             motif_scaffolding_contig_command += f"0 {target_command_subset}"
             return motif_scaffolding_contig_command
+
+    def generate_scfv_regions_mask(self, scfv_id: str, orientation: str = "VH-VL", linker_length: int = 20):
+        """ Generate 3 masks:
+                1. scFv FR region mask 
+                2. scFv CDR region mask
+                3. scFv Linker region mask
+            Could use FR region mask to align 2 structures on FR regions, and calculate RMSD between two structures at CDR regions
+            Args:
+                scfvs_annotated: Dictionary containing potentially multiple scfv's annotation information
+                scfv_id: Key of scfv in scfvs_annotated to generate masks for
+                orientation: Orientation of scfv chains. Must be either "VH-VL" or "VL-VH
+                linker_length: Length of linker between chains
+            Returns:
+                fr_mask: Mask for Framework Region atoms. Typically used as location to align structures for superimposition
+                cdr_mask: Mask for CDR Region atoms. Typically used to calculate RMSD at post-superimposition
+        """
+        # 1. Extract annotated scfv of interest
+        scfv_annotated = self.annotated_scfv_seqs[scfv_id]
+        
+        # 2. Extract region dicts for both chains
+        heavy_region_loc_dict = scfv_annotated["heavy"]["region_loc_dict"]
+        light_region_loc_dict = scfv_annotated["light"]["region_loc_dict"]
+        
+        # 3. Create scfv_region_dict based on scfv_orientation which defines order of chains and adjustment offset for individual chains
+        heavy_seq_len = len(scfv_annotated['heavy']['seq'])
+        light_seq_len = len(scfv_annotated['light']['seq'])
+        scfv_length = heavy_seq_len + light_seq_len + linker_length
+        linker_mask = np.zeros(scfv_length, dtype=bool)
+        if orientation == "VH-VL":
+            scfv_region_dict = {'heavy': heavy_region_loc_dict, 'light': light_region_loc_dict}
+            adj_dict = {'heavy': 0, 'light': heavy_seq_len + linker_length}
+            # Create Linker mask based on orientation and linker_length
+            linker_mask[heavy_seq_len:heavy_seq_len + linker_length] = 1
+        elif orientation == "VL-VH":
+            scfv_region_dict = {'light': light_region_loc_dict, 'heavy': heavy_region_loc_dict}
+            adj_dict = {'light': 0, 'heavy': light_seq_len + linker_length}
+            # Create Linker mask based on orientation and linker_length
+            linker_mask[light_seq_len:light_seq_len + linker_length] = 1
+        else:
+            raise ValueError("Orientation must be either VH-VL or VL-VH")
+        
+        # 4. Generate mask for aligning structures on specific residues
+        fr_mask = np.zeros(scfv_length, dtype=bool)
+        cdr_mask = np.zeros(scfv_length, dtype = bool)
+        for chain, region_loc_dict in scfv_region_dict.items():
+            adj = adj_dict[chain] # Add an offset to account for linker length and fact mapping individual chain information to entire scfv
+            for region, loc_dict in region_loc_dict.items():
+                start_index = loc_dict['start']
+                end_index_inclusive = loc_dict['end']
+                if "fmwk" in region:
+                    fr_mask[adj + int(start_index):adj + end_index_inclusive +1] = 1
+                elif "cdr" in region:
+                    cdr_mask[adj + start_index: adj + end_index_inclusive+1] = 1
+        
+        return fr_mask, cdr_mask, linker_mask
