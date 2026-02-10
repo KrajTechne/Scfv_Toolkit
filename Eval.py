@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import Levenshtein
 import blosum as bl
-from ColabDesign.Scfv import Scfv
+from Scfv import Scfv
 
 class Eval:
     """ Class to evaluate designed ScFv sequences against target sequences
