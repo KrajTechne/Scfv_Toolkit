@@ -82,12 +82,13 @@ class Scfv:
 
             # If orientation is not provided, try to identify it based on the order of appearance of heavy and light seqs
             if orientation_dict.get(scfv_id, "") == "":
-                orientation, linker = self.identify_orientation_linker(scfv_id = scfv_id, annotated_scfv_seqs = annotated_scfv_seqs)
+                orientation, _ = self.identify_orientation_linker(scfv_id = scfv_id, annotated_scfv_seqs = annotated_scfv_seqs)
                 annotated_scfv_seqs[scfv_id]['orientation'] = orientation
                 print(f"Identified orientation for {scfv_id} as {orientation}")
             
             # If linker is not provided, try to identify it based on the locations of the heavy and light seqs
             if linker_dict.get(scfv_id, "") == "":
+                _, linker = self.identify_orientation_linker(scfv_id = scfv_id, annotated_scfv_seqs = annotated_scfv_seqs)
                 annotated_scfv_seqs[scfv_id]['linker'] = linker
                 print(f"Identified linker for {scfv_id} as {linker}")
             
@@ -289,16 +290,15 @@ class Scfv:
             motif_scaffolding_contig_command += f"0 {target_command_subset}"
             return motif_scaffolding_contig_command
 
-    def generate_scfv_regions_mask(self, scfv_id: str, orientation: str = "VH-VL", linker_length: int = 20):
+    def generate_scfv_regions_mask(self, scfv_id: str, orientation: str = "", linker_length: int = 20):
         """ Generate 3 masks:
                 1. scFv FR region mask 
                 2. scFv CDR region mask
                 3. scFv Linker region mask
             Could use FR region mask to align 2 structures on FR regions, and calculate RMSD between two structures at CDR regions
             Args:
-                scfvs_annotated: Dictionary containing potentially multiple scfv's annotation information
                 scfv_id: Key of scfv in scfvs_annotated to generate masks for
-                orientation: Orientation of scfv chains. Must be either "VH-VL" or "VL-VH
+                orientation: Chain orientation of scfv (if not provided or "", assumption is to use the orientation as determined when the input seq was annotated)
                 linker_length: Length of linker between chains
             Returns:
                 fr_mask: Mask for Framework Region atoms. Typically used as location to align structures for superimposition
@@ -310,6 +310,10 @@ class Scfv:
         # 2. Extract region dicts for both chains
         heavy_region_loc_dict = scfv_annotated["heavy"]["region_loc_dict"]
         light_region_loc_dict = scfv_annotated["light"]["region_loc_dict"]
+
+        # 2.5. Identify orientation if not provided. Typically, won't be provided if want to generate mask for how the scfv is currently oriented
+        if orientation == "":
+            orientation = scfv_annotated["orientation"]
         
         # 3. Create scfv_region_dict based on scfv_orientation which defines order of chains and adjustment offset for individual chains
         heavy_seq_len = len(scfv_annotated['heavy']['seq'])
