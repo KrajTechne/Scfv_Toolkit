@@ -60,12 +60,16 @@ class AnalyzeFAB():
         # 2. Extract atom array of Fab-target complex
         atom_array_fab_target = extract_atom_array(struc_file_path = struc_fab_target_path, ca_only = False)
 
+        # 2.5: Identify location of Fab residues in the fab-target complex based on intersection of atoms in the structures: Fab and Fab-target complex
+        atom_mask_fab = struc.filter_intersection(atom_array_fab_target, self.fab_dict['atom_array'])
+        residue_mask_fab = struc.apply_residue_wise(atom_array_fab_target, atom_mask_fab, np.all)
+
         # 3. Compute SASA of sidechain atoms for Fab and Fab-target complex
         sasa_sidechain_fab = self.compute_sasa_sidechain(self.fab_dict['atom_array'])
         sasa_sidechain_fab_target = self.compute_sasa_sidechain(atom_array_fab_target)
 
-        # 4. Extract SASA of residues corresponding to Fab from the sasa calculation of the fab-target complex
-        sasa_fab_in_presence_target = sasa_sidechain_fab_target[: self.fab_dict['num_residues']]
+        # 4. Extract SASA of residues corresponding to Fab from the sasa calculation of the fab-target complex. Identified from step 2.5
+        sasa_fab_in_presence_target = sasa_sidechain_fab_target[residue_mask_fab]
 
         # 5. Compute reduction of FAB per-residue SASA in presence of target
         sasa_reduction_in_presence_target = 100 * ((sasa_sidechain_fab - sasa_fab_in_presence_target) / sasa_sidechain_fab)
