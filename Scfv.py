@@ -1,4 +1,3 @@
-from hmac import new
 import numpy as np
 import antpack
 from antpack import PairedChainAnnotator
@@ -60,29 +59,40 @@ class Scfv:
             self.scfv_ids = list(self.scfv_dict.keys())
         return self.scfv_dict
 
-    def annotate_seqs(self, linker_dict, orientation_dict: dict, target_dict: dict, generate_motif_commands: bool = True):
+    def annotate_seqs(self, linker_dict:dict = {}, orientation_dict: dict = {}, target_dict: dict = {}, generate_motif_commands: bool = False):
         """ Function to annotate scfv sequences into heavy and light chains using antpack's PairedChainAnnotator
         Returns:
-            dict: nested dictionary of scfv sequences with annotated heavy and light chains
+            dict: nested dictionary of scfv sequences with annotated heavy and light chains, linker, orientation
         """
         annotated_scfv_seqs = {}
         for scfv_id, scfv_seq in self.scfv_dict.items():
             
+            print(f"Annotating {scfv_id} ...")
             heavy_dict, light_dict = self.get_cdr_fr_labels(paired_chain = scfv_seq)
             complete_heavy_dict = self.get_region_loc_dict(chain_dict = heavy_dict)
             complete_light_dict = self.get_region_loc_dict(chain_dict = light_dict)
-            
+
             annotated_scfv_seqs[scfv_id] = {
                 'heavy' : complete_heavy_dict,
                 'light' : complete_light_dict,
                 'linker' : linker_dict.get(scfv_id, ''),
                 'seq' : scfv_seq,
-                'orientation' : orientation_dict.get(scfv_id, "unknown")
+                'orientation' : orientation_dict.get(scfv_id, "")
             }
+
+            # If orientation is not provided, try to identify it based on the order of appearance of heavy and light seqs
+            if orientation_dict.get(scfv_id, "") == "":
+                orientation, linker = self.identify_orientation_linker(scfv_id = scfv_id, annotated_scfv_seqs = annotated_scfv_seqs)
+                annotated_scfv_seqs[scfv_id]['orientation'] = orientation
+                print(f"Identified orientation for {scfv_id} as {orientation}")
             
-            target_command_subset = target_dict.get(scfv_id, '')
-            print(f"Generated Annotations for {scfv_id}, about to begin motif scaffolding command generation...")
+            # If linker is not provided, try to identify it based on the locations of the heavy and light seqs
+            if linker_dict.get(scfv_id, "") == "":
+                annotated_scfv_seqs[scfv_id]['linker'] = linker
+                print(f"Identified linker for {scfv_id} as {linker}")
+            
             if generate_motif_commands:
+                target_command_subset = target_dict.get(scfv_id, '')
                 annotated_scfv_seqs[scfv_id]['motif_scaffolding_command'] = self.generate_motif_scaffolding_contig(scfv_id, scfv_annotated_dict = annotated_scfv_seqs,
                                                                                                                    target_command_subset= target_command_subset)
             print(f"Annotation done for {scfv_id}")
@@ -104,6 +114,12 @@ class Scfv:
         # Extract untrimmed numbering, percent identity, chain ID, and error message for both chains
         hv_numbering, hv_percent_identity, hv_chain_id, hv_error_message = hv_alignment
         lv_numbering, lv_percent_identity, lv_chain_id, lv_error_message = lv_alignment
+
+        # Check for missing variable regions in seq input and raise error if found
+        if "chain not found" in hv_error_message:
+            raise ValueError("Heavy variable region not found in input seq. Workflow only supports scfv seqs or concatentated paired (heavy & light) seqs")
+        if "chain not found" in lv_error_message:
+            raise ValueError("Light variable region not found in input seq. Workflow only supports scfv seqs or concatenated paired (heavy & light) seqs")
 
         # Trim alignments to get heavy and light variable regions and their respective trimmed alignments
         heavy_chain, hv_trimmed_alignment, _, _ = self.pc_annotator.trim_alignment(paired_chain, hv_alignment)
@@ -148,6 +164,48 @@ class Scfv:
 
         return region_dict
     
+    def identify_orientation_linker(self, scfv_id: str, annotated_scfv_seqs:dict):
+        """ Function to identify orientation of scfv seqs based on order of appearance of heavy and light chains within scfv seq
+            Args:
+                scfv_id (str): scfv identifier
+                annotated_scfv_seqs (dict): nested dictionary of annotated scfv sequences with heavy chain annotations, light chain annotations, linker, and orientation ('')
+            Returns:
+                orientation (str): orientation (order of appearance of heavy and light variable region seqs) of scfv or paired seq ('VH-VL' or 'VL-VH')
+                linker (str): linker sequence between heavy and light chains (either linker seq if scfv or "" if paired seq)
+        """
+        # 1. Extract seqs for the heavy and light variable regions from the annotated scfv sequences. Also, extract the full scfv sequence
+        scfv_dict = annotated_scfv_seqs[scfv_id]
+        heavy_seq = scfv_dict['heavy']['seq']
+        light_seq = scfv_dict['light']['seq']
+        full_seq = scfv_dict['seq']
+
+        # 2. Identify start and end of the heavy and light variable regions respectively
+        light_start = full_seq.index(light_seq)
+        light_end = light_start + len(light_seq)
+        heavy_start = full_seq.index(heavy_seq)
+        heavy_end = heavy_start + len(heavy_seq)
+
+        # 3. Identify orientation based on order of appearance of heavy and light chains within scfv seq
+        # < will ensure a correct orientation is assigned for sequences with VH-VL and VL-VH orientations if a linker seq is present (input is an scfv)
+        # = will still assign the correct orientation for sequences with VH-VL and VL-VH orientations if no linker seq is present (input is paired seq)
+
+        if heavy_end <= light_start:
+            orientation = "VH-VL"
+            linker_start = heavy_end
+            linker_end = light_start
+        elif light_end <= heavy_start:
+            orientation = "VL-VH"
+            linker_start = light_end
+            linker_end = heavy_start
+        else:
+            raise ValueError("Invalid input sequence: heavy and light variable regions overlap.")
+        
+        # 4. Since the linker is always between the heavy and light chains, the linker start and end indices will be between the heavy and light chain start and end indices
+        # Once orientation is established, can use these indices to extract the linker sequence
+        linker = full_seq[linker_start:linker_end] # Output is either linker if scfv or "" if paired seq
+        
+        return orientation, linker
+        
     def generate_motif_scaffolding_contig(self, scfv_id: str, scfv_annotated_dict: dict, target_command_subset: str) -> str:
         """ Generating motif scaffolding command for RFDiffusion, command varies based on orientation & target chain length
             Args:
@@ -181,7 +239,7 @@ class Scfv:
             first_chain = 'light'
             second_chain = 'heavy'
         
-        elif orientation == 'unknown':
+        elif orientation == '':
             print(f"Orientation for {scfv_id} is unknown, cannot generate motif scaffolding command")
             return "Unable to Generate Motif Scaffolding Command due to unknown orientation"
         
