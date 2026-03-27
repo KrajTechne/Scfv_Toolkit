@@ -6,8 +6,9 @@ import biotite.structure as struc
 from Scfv import Scfv
 
 class AnalyzeFAB():
-    def __init__(self, scheme: str = "martin"):
+    def __init__(self, scheme: str = "martin", verbose = False):
         self.scfv_obj = Scfv(scheme = scheme)
+        self.verbose = verbose
     
     def extract_fab_seq(self, atom_array_fab):
         """ Extract full sequence of antibody Fab structure"""
@@ -37,6 +38,8 @@ class AnalyzeFAB():
         self.fab_dict = {"name" : fab_id,
                          "atom_array" : atom_array_fab,
                          "seq" : fab_1aa_str,
+                         "seq_heavy" : annotated_fab['heavy']['seq'],
+                         "seq_light" : annotated_fab['light']['seq'],
                          "annotated_fab" : annotated_fab,
                          "num_residues" : num_fab_residues,
                          "annotated_fab" : annotated_fab,
@@ -68,7 +71,7 @@ class AnalyzeFAB():
         sasa_sidechain_fab = self.compute_sasa_sidechain(self.fab_dict['atom_array'])
         sasa_sidechain_fab_target = self.compute_sasa_sidechain(atom_array_fab_target)
 
-        # 4. Extract SASA of residues corresponding to Fab from the sasa calculation of the fab-target complex. Identified from step 2.5
+        # 4. Extract SASA of residues corresponding to Fab from the sasa calculation of fab-target complex. Identified from step 2.5
         sasa_fab_in_presence_target = sasa_sidechain_fab_target[residue_mask_fab]
 
         # 5. Compute reduction of FAB per-residue SASA in presence of target
@@ -82,9 +85,9 @@ class AnalyzeFAB():
     
     def identify_paratope_residues(self, sasa_reduction_in_presence_target):
         """ Identify paratope residues based on SASA reduction due to target binding
-            Paratope (Residues involved in binding to target) determined based on SASA reduction >= 20%
+            Paratope (Residues involved in binding to target) determined based on SASA reduction >= 25%
         """
-        paratope_indices = np.where(sasa_reduction_in_presence_target >= 20)[0]
+        paratope_indices = np.where(sasa_reduction_in_presence_target >= 25)[0]
         paratope_fr_indices = []
         paratope_cdr_indices = []
         for index in paratope_indices:
@@ -92,13 +95,14 @@ class AnalyzeFAB():
                 paratope_fr_indices.append(index)
             else:
                 paratope_cdr_indices.append(index)
-        print("Paratope FR Residue (0-indexed) Indices: ", paratope_fr_indices)
-        print("Paratope CDR Residue (0-indexed) Indices: ", paratope_cdr_indices)
+        if self.verbose:
+            print("Paratope FR Residue (0-indexed) Indices: ", paratope_fr_indices)
+            print("Paratope CDR Residue (0-indexed) Indices: ", paratope_cdr_indices)
         paratope_indices_dict = {'fr' : paratope_fr_indices, 'cdr' : paratope_cdr_indices}
         self.fab_dict['paratope_indices'] = paratope_indices_dict
         return paratope_indices_dict
     
-    def identify_vernier_zone_residues(self, paratope_indices_dict, threshold: int = 4):
+    def identify_vernier_zone_residues(self, paratope_indices_dict, threshold: float = 4.0):
         """ Identify Vernier Zone Residues (Residues involved in supporting and defining both orientation and position of paratope residues) 
             Vernier Zone Residues are defined by residues within 4 Angstroms of the paratope FR residue positions and the CDR residue positions
         """
@@ -131,19 +135,22 @@ class AnalyzeFAB():
         atom_mask_vernier_zone = atom_mask_cdr_proximity & atom_mask_paratope_fr_proximity
         residue_mask_vernier_zone = struc.apply_residue_wise(atom_array_fab, atom_mask_vernier_zone, np.any)
         residue_vernier_zone = np.where(residue_mask_vernier_zone)[0]
-        print("Vernier Zone (0-indexed) Residues: ", residue_vernier_zone)
+        if self.verbose:
+            print("Vernier Zone (0-indexed) Residues: ", residue_vernier_zone)
         self.fab_dict['vernier_zone_indices'] = residue_vernier_zone
 
-        # 6. Save all atom-wise masks as a dictionary
+        # 6. Save all atom-wise & residue masks as a dictionary
         atom_masks_dict = {'paratope_fr' : atom_mask_paratope_fr, 'cdr' : atom_mask_cdr, 'vernier_zone' : atom_mask_vernier_zone}
+        residue_masks_dict = {'paratope_fr' : residue_mask_paratope_fr, 'cdr' : residue_mask_cdr, 'vernier' : residue_mask_vernier_zone}
+        self.fab_dict['residue_masks'] = residue_masks_dict
         self.fab_dict['atom_masks'] = atom_masks_dict
         
         return residue_vernier_zone, atom_masks_dict
     
-    def identify_upper_core_residues(self, atom_masks_dict, threshold: int = 4):
+    def identify_upper_core_residues(self, atom_masks_dict, threshold: float = 4.0):
         """ Identify the upper core residues 
                 - Defined as residues within the core of the Fab responsible for maintaining overall shape and position of the Fab target-binding residues and its vernier zone residues
-            Identified by residues within 4 Angstroms of the Fab target-binding residues and its vernier zone residues and within the core of the Fab
+            Identified by residues within 3 Angstroms of the Fab target-binding residues and its vernier zone residues and within the core of the Fab
             Fab core residues defined by Relative Surface Area (RSA) <= 0.25 or 25%
         """
         # 1. Create atom-wise mask to slice the fab atom array
@@ -153,6 +160,7 @@ class AnalyzeFAB():
         
         # 1.5 Extract residue indices of Fab-target binding residues and its vernier zone residues
         residue_mask_indices_binding_fr_cdr = struc.apply_residue_wise(atom_array_fab, mask_binding_fr_cdr, np.any)
+        self.fab_dict['residue_masks']['paratope_fr_cdr_vernier'] = residue_mask_indices_binding_fr_cdr
         residue_indices_binding_fr_cdr = np.where(residue_mask_indices_binding_fr_cdr)[0] 
 
 
@@ -165,19 +173,74 @@ class AnalyzeFAB():
         # 3. Extract indices of potential upper core residues
         residue_mask_potential_upper_core = struc.apply_residue_wise(atom_array_fab, atom_mask_potential_upper_core, np.any)
         residue_indices_potential_upper_core = np.where(residue_mask_potential_upper_core == True)[0]
-        print("Potential Upper Core Residue (0-indexed) Indices: ", residue_indices_potential_upper_core)
+        if self.verbose:
+            print("Potential Upper Core Residue (0-indexed) Indices: ", residue_indices_potential_upper_core)
 
         # 4. Identify Surface and Core Residues within the Fab Structure
-        residue_indices_fab_surface, residue_indices_fab_core = identify_surface_core_residues(atom_array_fab)
+        residue_mask_surface_core, residue_indices_surface_core = identify_surface_core_residues(atom_array_fab)
 
         # 5. Identify common residue indices within the core residue indices and potential upper core residue indices
-        residue_indices_upper_core = np.intersect1d(residue_indices_potential_upper_core, residue_indices_fab_core)
-        print("Upper Core Residue (0-indexed) Indices: ", residue_indices_upper_core)
+        residue_mask_upper_core = residue_mask_potential_upper_core & residue_mask_surface_core['core']
+        residue_indices_upper_core = np.where(residue_mask_upper_core)[0]
+        if self.verbose:
+            print("Upper Core Residue (0-indexed) Indices: ", residue_indices_upper_core)
         self.fab_dict['upper_core_indices'] = residue_indices_upper_core
+        self.fab_dict['residue_masks']['upper_core'] = residue_mask_upper_core
+        self.fab_dict['residue_masks']['surface'] = residue_mask_surface_core['surface']
+        self.fab_dict['residue_masks']['core'] = residue_mask_surface_core['core']
         
-        return residue_indices_upper_core, residue_indices_binding_fr_cdr
+        return residue_indices_upper_core
     
-    def analyze_fab(self, struc_fab_path: str, struc_fab_target_path: str, threshold: int = 4):
+    def fill_gaps_and_remove_isolated_residues(self, residues):
+        """
+        Smooths a list of residue indices by filling small gaps and removing isolated residues.
+        Used because MPNN is an autoregressive message passing network and works best with sets of continuous fixed residues
+        Adapted from https://github.com/jbderoo/scFv_Pmpnn_AF2
+        """
+        if len(residues) == 0:
+            return np.array([], dtype=int)
+        
+        # Ensure inputs are sorted unique integers
+        filled_residues = sorted(list(set(residues)))
+        intermediate_residues = []
+
+        # 1. Fill Gaps
+        i = 0
+        while i < len(filled_residues) - 1:
+            current_res = filled_residues[i]
+            next_res = filled_residues[i+1]
+            intermediate_residues.append(current_res)
+
+            gap = next_res - current_res
+            # If gap is <= 3 (e.g., residues 10 and 13), fill range (11, 12)
+            if gap <= 3:
+                intermediate_residues.extend(range(current_res + 1, next_res))
+        
+            i += 1
+    
+        # Append the final residue
+        intermediate_residues.append(filled_residues[-1])
+
+        # 2. Remove Isolated Residues
+        final_residues = []
+        # Convert to set for O(1) lookups during check, though list is small enough it matters little
+        check_set = set(intermediate_residues) 
+    
+        for res in intermediate_residues:
+            # specific check: does this residue have a neighbor within distance 3?
+            # We check -3 to +3, excluding 0.
+            has_neighbors = False
+            for offset in range(1, 4):
+                if (res + offset) in check_set or (res - offset) in check_set:
+                    has_neighbors = True
+                    break
+        
+            if has_neighbors:
+                final_residues.append(res)
+
+        return np.array(sorted(list(set(final_residues))))
+    
+    def analyze_fab(self, struc_fab_path: str, struc_fab_target_path: str, threshold: float = 4.0):
         """ Analyze Fab structure to identify:
                 1. SASA reduction due to target binding to Fab
                 2. Paratope residues (Residues involved in binding to target as determined by step 1's SASA Reduction >= 25%)
@@ -194,12 +257,28 @@ class AnalyzeFAB():
         residue_indices_vernier_zone, atom_wise_masks = self.identify_vernier_zone_residues(paratope_indices_dict, threshold = threshold) 
 
         # Step 4: Identify Upper Core Residues
-        residue_indices_upper_core, residue_indices_binding_fr_cdr = self.identify_upper_core_residues(atom_masks_dict = atom_wise_masks, threshold = threshold)
+        residue_indices_upper_core = self.identify_upper_core_residues(atom_masks_dict = atom_wise_masks, threshold = threshold)
 
-        # Step 5: Identify fixed residues for design as intersection between upper core residues and fab-target binding residues
-        residue_indices_combined = np.concatenate((residue_indices_binding_fr_cdr, residue_indices_upper_core))
-        residue_indices_fixed = np.unique(residue_indices_combined)
-        print("Fixed Residue (0-indexed) Indices: ", residue_indices_fixed)
+        # Step 5: Identify fixed residues for design as concatenation between upper core residues and fab-target binding residues
+        # Possible for the fab-target binding residues to not be a core residue, but must be kept since they are responsible for binding to the target
+        #residue_indices_combined = np.concatenate((residue_indices_binding_fr_cdr, residue_indices_upper_core))
+        #residue_indices_fixed = np.unique(residue_indices_combined)
+        residue_mask_fixed = self.fab_dict['residue_masks']['upper_core'] | self.fab_dict['residue_masks']['paratope_fr_cdr_vernier']
+        residue_indices_fixed_raw = np.where(residue_mask_fixed)[0] # Raw because it is all the residues with gaps so no smoothing in between
+
+        # Step 6: Apply the smoothing function to the fixed residues
+        residue_indices_fixed = self.fill_gaps_and_remove_isolated_residues(residue_indices_fixed_raw)
+        
+        # Re-generate the boolean mask based on the new smoothed indices
+        # This ensures the mask matches the indices for consistency
+        residue_mask_fixed = np.zeros(self.fab_dict['num_residues'], dtype=bool)
+        residue_mask_fixed[residue_indices_fixed] = True
+        
+        if self.verbose:
+            print("Fixed Residue (0-indexed) Indices: ", residue_indices_fixed)
+        
+        # Step 6: Save Fab fixed residue indices and associated mask to Fab dictionary
+        self.fab_dict['residue_masks']['fixed'] = residue_mask_fixed
         self.fab_dict['fixed_indices'] = residue_indices_fixed
 
         return residue_indices_fixed

@@ -7,9 +7,10 @@ import os
 import sys
 
 class Scfv:
-    def __init__(self, scheme: str = "martin"):
+    def __init__(self, scheme: str = "martin", verbose = True):
         self.scheme = scheme
         self.scfv_dict = {}
+        self.verbose = verbose
         self.pc_annotator = PairedChainAnnotator(scheme = scheme)
     
     def extract_seqs(self, fasta_path,  suffix_split: str = "_-_", seq_type: str = "", anti = False):
@@ -67,7 +68,7 @@ class Scfv:
         annotated_scfv_seqs = {}
         for scfv_id, scfv_seq in self.scfv_dict.items():
             
-            print(f"Annotating {scfv_id} ...")
+            print(f"Annotating {scfv_id} ...") if self.verbose else None
             heavy_dict, light_dict = self.get_cdr_fr_labels(paired_chain = scfv_seq)
             complete_heavy_dict = self.get_region_loc_dict(chain_dict = heavy_dict)
             complete_light_dict = self.get_region_loc_dict(chain_dict = light_dict)
@@ -84,19 +85,19 @@ class Scfv:
             if orientation_dict.get(scfv_id, "") == "":
                 orientation, _ = self.identify_orientation_linker(scfv_id = scfv_id, annotated_scfv_seqs = annotated_scfv_seqs)
                 annotated_scfv_seqs[scfv_id]['orientation'] = orientation
-                print(f"Identified orientation for {scfv_id} as {orientation}")
+                print(f"Identified orientation for {scfv_id} as {orientation}") if self.verbose else None
             
             # If linker is not provided, try to identify it based on the locations of the heavy and light seqs
             if linker_dict.get(scfv_id, "") == "":
                 _, linker = self.identify_orientation_linker(scfv_id = scfv_id, annotated_scfv_seqs = annotated_scfv_seqs)
                 annotated_scfv_seqs[scfv_id]['linker'] = linker
-                print(f"Identified linker for {scfv_id} as {linker}")
+                print(f"Identified linker for {scfv_id} as {linker}") if self.verbose else None
             
             if generate_motif_commands:
                 target_command_subset = target_dict.get(scfv_id, '')
                 annotated_scfv_seqs[scfv_id]['motif_scaffolding_command'] = self.generate_motif_scaffolding_contig(scfv_id, scfv_annotated_dict = annotated_scfv_seqs,
                                                                                                                    target_command_subset= target_command_subset)
-            print(f"Annotation done for {scfv_id}")
+            print(f"Annotation done for {scfv_id}") if self.verbose else None
         
         self.annotated_scfv_seqs = annotated_scfv_seqs
         return self.annotated_scfv_seqs
