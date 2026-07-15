@@ -33,8 +33,12 @@ class AnalyzeFAB():
         fab_1aa_str = self.extract_fab_seq(atom_array_fab = atom_array_fab)
         annotated_fab = self.annotate_fab_seq(fab_seq = fab_1aa_str, fab_id = fab_id)
         fr_mask, cdr_mask, _ = self.scfv_obj.generate_scfv_regions_mask(scfv_id = fab_id, linker_length = 0)
-        num_fab_residues = struc.get_residue_count(atom_array_fab)
         
+        num_fab_residues = struc.get_residue_count(atom_array_fab)
+        print("Number of Residues in Fab: ", num_fab_residues)
+        print("Size of fr_mask: ", len(fr_mask))
+        print("Size of CDR Mask: ", len(cdr_mask))
+
         self.fab_dict = {"name" : fab_id,
                          "atom_array" : atom_array_fab,
                          "seq" : fab_1aa_str,
@@ -112,6 +116,8 @@ class AnalyzeFAB():
         residue_mask_paratope_fr = np.zeros(self.fab_dict['num_residues'], dtype=bool)
         residue_mask_paratope_fr[paratope_fr_indices] = True
         residue_mask_cdr = self.fab_dict['cdr_mask']
+        print("Length of residue_maks_paratope_fr: ", len(residue_mask_paratope_fr))
+        print("Length of residue_mask_cdr: ", len(residue_mask_cdr))
         
         # 2. Spread residue-wide masks to create atom-wise masks
         atom_mask_paratope_fr  = struc.spread_residue_wise(atom_array_fab, residue_mask_paratope_fr)

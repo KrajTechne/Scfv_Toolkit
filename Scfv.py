@@ -131,6 +131,9 @@ class Scfv:
         hv_labels = self.pc_annotator.assign_cdr_labels(hv_trimmed_alignment, hv_chain_id, scheme = self.scheme)
         lv_labels = self.pc_annotator.assign_cdr_labels(lv_trimmed_alignment, lv_chain_id, scheme = self.scheme)
 
+        print("Heavy Chain: ", heavy_chain)
+        print("Light Chain: ", light_chain)
+
         heavy_dict = {'heavy' : {'seq' : heavy_chain, 'labels' : hv_labels}}
         light_dict = {'light' : {'seq' : light_chain, 'labels' : lv_labels}}
         
